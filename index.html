@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Music Reactive Lines</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: black;
+  }
+  canvas {
+    display: block;
+  }
+  #audioInput {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 10;
+  }
+</style>
+</head>
+<body>
+
+<audio id="audioInput" controls></audio>
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let width = canvas.width = window.innerWidth;
+let height = canvas.height = window.innerHeight;
+
+const linesCount = 120;
+const lines = [];
+let bgHue = Math.random() * 360;
+
+function random(min, max) {
+    return Math.random() * (max - min) + min;
+}
+
+class Line {
+    constructor() {
+        this.reset();
+    }
+    reset() {
+        this.x = random(0, width);
+        this.y = random(0, height);
+        this.vx = random(-0.7, 0.7);
+        this.vy = random(-0.7, 0.7);
+        this.baseVx = this.vx;
+        this.baseVy = this.vy;
+        this.color = `hsl(${Math.random()*360}, 80%, 60%)`;
+        this.width = random(1, 2.5);
+    }
+    update(volume = 0) {
+        // Speed reacts to volume
+        this.x += this.vx * (1 + volume*5);
+        this.y += this.vy * (1 + volume*5);
+
+        if(this.x < 0 || this.x > width) this.vx *= -1;
+        if(this.y < 0 || this.y > height) this.vy *= -1;
+    }
+    draw(volume = 0) {
+        // Line width pulses with music
+        ctx.strokeStyle = `hsl(${Math.random()*360}, 80%, ${50 + volume*50}%)`;
+        ctx.lineWidth = this.width * (1 + volume*3);
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.y);
+        ctx.lineTo(this.x - this.vx*5, this.y - this.vy*5);
+        ctx.stroke();
+    }
+}
+
+for(let i=0; i<linesCount; i++){
+    lines.push(new Line());
+}
+
+// Music analysis
+const audio = document.getElementById('audioInput');
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+const analyser = audioCtx.createAnalyser();
+let dataArray;
+let source;
+
+audio.addEventListener('play', () => {
+    if(!source){
+        source = audioCtx.createMediaElementSource(audio);
+        source.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        analyser.fftSize = 256;
+        const bufferLength = analyser.frequencyBinCount;
+        dataArray = new Uint8Array(bufferLength);
+    }
+});
+
+// Calculate volume
+function getVolume() {
+    if(!dataArray) return 0;
+    analyser.getByteFrequencyData(dataArray);
+    let sum = 0;
+    for(let i=0; i<dataArray.length; i++){
+        sum += dataArray[i];
+    }
+    return sum / dataArray.length / 255; // normalized 0-1
+}
+
+// Random events on click/touch
+function triggerRandomEvent() {
+    lines.forEach(line => {
+        line.color = `hsl(${Math.random()*360}, 80%, 60%)`;
+        line.vx = random(-1.5, 1.5);
+        line.vy = random(-1.5, 1.5);
+    });
+    for(let i=0; i<20; i++){
+        let extra = new Line();
+        extra.width = random(1, 3);
+        lines.push(extra);
+        setTimeout(() => lines.splice(lines.indexOf(extra), 1), 1500);
+    }
+    bgHue = random(0, 360);
+}
+
+canvas.addEventListener('mousedown', triggerRandomEvent);
+canvas.addEventListener('touchstart', triggerRandomEvent);
+
+function animate() {
+    const volume = getVolume();
+
+    // Slowly changing background hue + react to volume
+    bgHue += 0.2 + volume*5;
+    if(bgHue > 360) bgHue = 0;
+    ctx.fillStyle = `hsla(${bgHue}, 50%, 5%, 0.1)`; 
+    ctx.fillRect(0, 0, width, height);
+
+    lines.forEach(line => {
+        line.update(volume);
+        line.draw(volume);
+    });
+
+    requestAnimationFrame(animate);
+}
+
+animate();
+
+window.addEventListener('resize', () => {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+});
+</script>
+
+</body>
+</html>
